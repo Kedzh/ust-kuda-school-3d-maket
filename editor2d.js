@@ -161,6 +161,7 @@ function open2d() {
   open = true;
   document.getElementById('ed2d').classList.add('on');
   document.getElementById('btn2d').classList.add('active');
+  ctx.setStaticMerge?.(false); // при редактировании объединение статики выключаем
   resizeCanvas();
   fitView();
   setTool(tool);
@@ -173,6 +174,7 @@ function close() {
   cancelAnimationFrame(raf);
   document.getElementById('ed2d').classList.remove('on');
   document.getElementById('btn2d').classList.remove('active');
+  ctx.setStaticMerge?.(true); // вернуть объединение статики
 }
 
 function resizeCanvas() {

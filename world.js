@@ -277,6 +277,7 @@ export function createWorld(scene, { sun, hemi, ground }) {
 
   function makeCar(index, lane, u) {
     const group = new THREE.Group();
+    group.userData.animated = true; // машины ездят — не сливаем в статику
     const chassis = new THREE.Group();
     group.add(chassis);
     const paint = mat(carColors[index % carColors.length], { roughness: 0.35, metalness: 0.35 });
@@ -385,6 +386,7 @@ export function createWorld(scene, { sun, hemi, ground }) {
   const BUS_WHEELBASE = 5.8;
   function makeBus(index, lane, u) {
     const group = new THREE.Group();
+    group.userData.animated = true; // машины ездят — не сливаем в статику
     const chassis = new THREE.Group();
     group.add(chassis);
     const paint = mat(index % 2 ? 0x2f7fd1 : 0xf2c14e, { roughness: 0.38, metalness: 0.2 });
@@ -1453,6 +1455,7 @@ export function createWorld(scene, { sun, hemi, ground }) {
       let seg = 0;
       const speed = 1.05 + (idx % 3) * 0.15;
       holder.position.set(pts[0].x, 0, pts[0].z);
+      holder.userData.animated = true; // персонажи ходят — их нельзя сливать в статику
       groups.playground.add(holder);
       characters.push({
         holder, mixer,

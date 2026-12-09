@@ -123,6 +123,7 @@ function setEnabled(v) {
   panel.querySelector('#ctorToggle').textContent = v ? 'Выключить' : 'Включить';
   panel.classList.toggle('on', v);
   ctx.state.constructorMode = v;
+  ctx.setStaticMerge?.(!v); // при редактировании объединение статики выключаем
   if (!v) { clearSelection(); updateWaypoints(); }
   else updateWaypoints();
   status(v ? 'Режим включён. Выберите инструмент.' : 'Режим выключен.');

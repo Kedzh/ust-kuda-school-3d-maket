@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FLOORS, ASSUMPTIONS } from './floors.js';
 import { FURN_TYPES, planFurniture, buildFurnitureItem } from './furniture.js';
 import { createNPCs, rebuildNPCRoutes } from './npc.js';
@@ -14,8 +15,11 @@ document.getElementById('assumptions').innerHTML = ASSUMPTIONS
 
 // ---------------------------------------------------------------- сцена
 const canvas = document.getElementById('canvas');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// На сенсорных устройствах экономим ресурсы GPU: без MSAA и с ограниченным
+// разрешением кадра — это снижает нагрузку в разы при почти незаметной разнице.
+const isCoarseScreen = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints || 0) > 0;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isCoarseScreen });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isCoarseScreen ? 1.25 : 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
@@ -191,6 +195,7 @@ function rebuildShell(idx) {
   });
   floor.walls.forEach(spec => buildWall(shell, spec, idx));
   (floor.stairs || []).forEach((st, si) => buildStairs(shell, st, idx, si));
+  staticMergeDirty = true;
 }
 
 // ---------------------------------------------------------------- мебель как данные
@@ -228,6 +233,7 @@ function rebuildFurniture(idx) {
     }
   }
   buildFurniture(idx);
+  staticMergeDirty = true;
 }
 
 function makeLabelTexture(text, name) {
@@ -495,14 +501,14 @@ const bindCheck = (id, key, apply) => {
 };
 bindCheck('explode', 'explode', () => {});
 bindCheck('labels', 'labels', () => registry.labels.forEach(m => m.visible = state.labels));
-bindCheck('furniture', 'furniture', () => registry.furniture.forEach(m => m.visible = state.furniture));
+bindCheck('furniture', 'furniture', () => setCategoryVisibility('furniture'));
 bindCheck('compass', 'compass', () => registry.compass.forEach(m => m.visible = state.compass));
 bindCheck('npc', 'npc', () => registry.npcs.forEach(m => m.visible = state.npc));
-bindCheck('museumPhoto', 'museumPhoto', () => registry.museumPhoto.forEach(m => m.visible = state.museumPhoto));
-bindCheck('museumAudio', 'museumAudio', () => registry.museumAudio.forEach(m => m.visible = state.museumAudio));
+bindCheck('museumPhoto', 'museumPhoto', () => setCategoryVisibility('museumPhoto'));
+bindCheck('museumAudio', 'museumAudio', () => setCategoryVisibility('museumAudio'));
 bindCheck('doors', 'doors', () => registry.doors.forEach(m => m.visible = state.doors));
-bindCheck('glass', 'glass', () => registry.glass.forEach(m => m.visible = state.glass));
-bindCheck('slabs', 'slabs', () => registry.slabs.forEach(m => m.visible = state.slabs));
+bindCheck('glass', 'glass', () => setCategoryVisibility('glass'));
+bindCheck('slabs', 'slabs', () => setCategoryVisibility('slabs'));
 
 const opacity = document.getElementById('opacity');
 opacity.addEventListener('input', () => {
@@ -555,8 +561,139 @@ function updateDoors(dt) {
   }
 }
 
+// ---------- оптимизация: объединение статичной геометрии ----------
+// Тысячи мелких мешей (мебель, стены, музей, деревья и дома) собираются в
+// несколько крупных — кратно снижается число вызовов отрисовки. Исходные
+// объекты скрываются, но остаются в сцене: raycast в Three.js работает и по
+// невидимым объектам, поэтому коллизии и выбор в конструкторе не ломаются.
+// Материалы используются те же самые — палитра сезонов и прозрачность стен
+// продолжают работать. Во время редактирования (конструктор, 2D-редактор)
+// объединение выключается, а после правок пересобирается.
+const staticMerged = [];      // { key, hidden, merged }
+let staticMergeDirty = true;  // нужно пересобрать объединённые меши
+let staticEditLock = 0;       // > 0 — идёт редактирование, не объединяем
+
+// анимированные поддеревья (персонажи, дым) не объединяем и не скрываем
+function hasAnimatedAncestor(obj, root) {
+  let n = obj;
+  while (n) {
+    if (n.userData && n.userData.animated) return true;
+    if (n === root) return false;
+    n = n.parent;
+  }
+  return false;
+}
+
+function setCategoryVisibility(key) {
+  const on = state[key] !== false;
+  const rec = staticMerged.find(r => r.key === key);
+  if (rec) {
+    rec.merged.forEach(m => { m.visible = on; });
+    rec.hidden.forEach(([m]) => { m.visible = false; });
+    return;
+  }
+  (registry[key] || []).forEach(o => { o.visible = on; });
+}
+
+function clearStaticMerge() {
+  staticMerged.forEach(({ hidden, merged }) => {
+    hidden.forEach(([m, was]) => { m.visible = was; });
+    merged.forEach(m => {
+      m.parent && m.parent.remove(m);
+      m.geometry.dispose();
+    });
+  });
+  staticMerged.length = 0;
+}
+
+function mergeGeometryFor(hostInv, mesh) {
+  const src = mesh.geometry;
+  if (!src || !src.attributes || !src.attributes.position) return null;
+  const g = src.index ? src.toNonIndexed() : src.clone();
+  Object.keys(g.attributes).forEach(name => {
+    if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+  });
+  if (!g.attributes.normal) g.computeVertexNormals();
+  if (!g.attributes.uv) {
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+  }
+  g.clearGroups();
+  g.morphAttributes = {};
+  g.applyMatrix4(mesh.matrixWorld);
+  g.applyMatrix4(hostInv);
+  return g;
+}
+
+function buildStaticMerge() {
+  clearStaticMerge();
+  staticMergeDirty = false;
+  if (staticEditLock > 0) return;
+  scene.updateMatrixWorld(true);
+
+  const mergeSets = [
+    { key: 'walls', items: registry.walls },
+    { key: 'glass', items: registry.glass },
+    { key: 'slabs', items: registry.slabs },
+    { key: 'stairs', items: registry.stairs },
+    { key: 'furniture', items: registry.furniture },
+    { key: 'museumPhoto', items: registry.museumPhoto },
+    { key: 'museumAudio', items: registry.museumAudio },
+    {
+      key: 'worldStatic',
+      items: [world.groups?.trees, world.groups?.houses, world.groups?.grass, world.groups?.playground, world.groups?.road].filter(Boolean),
+    },
+  ];
+
+  for (const { key, items } of mergeSets) {
+    const originals = (items || []).filter(o => o && o.parent);
+    if (!originals.length) continue;
+    const buckets = new Map(); // host|material -> { host, material, geoms }
+    const hidden = [];         // [меш, исходная видимость] — их и скрываем
+    originals.forEach(o => {
+      const floorIdx = o.userData?.floorIdx ?? o.userData?.edit?.floorIdx ?? o.userData?.floor ?? null;
+      const host = (floorIdx !== null && floorGroups[floorIdx]) ? floorGroups[floorIdx] : (o.parent || scene);
+      const hostInv = host.matrixWorld.clone().invert();
+      o.traverse(c => {
+        if (!c.isMesh || c.isSkinnedMesh || Array.isArray(c.material)) return;
+        if (hasAnimatedAncestor(c, o)) return;
+        const g = mergeGeometryFor(hostInv, c);
+        if (!g) return;
+        const id = host.uuid + '|' + c.material.uuid;
+        if (!buckets.has(id)) buckets.set(id, { host, material: c.material, geoms: [] });
+        buckets.get(id).geoms.push(g);
+        hidden.push([c, c.visible]);
+      });
+    });
+    const merged = [];
+    buckets.forEach(({ host, material, geoms }) => {
+      const geom = geoms.length === 1 ? geoms[0] : mergeGeometries(geoms, false);
+      if (!geom) { geoms.forEach(g => g.dispose()); return; }
+      geoms.forEach(g => { if (g !== geom) g.dispose(); });
+      const mesh = new THREE.Mesh(geom, material);
+      mesh.matrixAutoUpdate = false;
+      mesh.matrixWorldNeedsUpdate = true;
+      host.add(mesh);
+      merged.push(mesh);
+    });
+    if (!merged.length) continue;
+    staticMerged.push({ key, hidden, merged });
+    setCategoryVisibility(key);
+  }
+}
+
+function setStaticMerge(enabled) {
+  if (enabled) {
+    staticEditLock = Math.max(0, staticEditLock - 1);
+    staticMergeDirty = true;
+  } else {
+    staticEditLock++;
+    clearStaticMerge(); // при редактировании показываем исходные объекты
+  }
+}
+
 function animate() {
   requestAnimationFrame(animate);
+  if (staticMergeDirty && staticEditLock === 0) buildStaticMerge();
   const dt = Math.min(clock.getDelta(), 0.05);
   if (state.npc) npcs.forEach(n => {
     n.update(dt, gameController?.isActive ? gameController.position : null);
@@ -580,7 +717,7 @@ animate();
 document.getElementById('loading').remove();
 
 // небольшой отладочный доступ для проверки сцены из консоли
-window.__maket = { THREE, scene, camera, controls, registry, npcs, state, world, FLOORS, PHOTO_SPOTS, AUDIO_SPOTS };
+window.__maket = { THREE, scene, camera, controls, renderer, registry, npcs, state, world, FLOORS, PHOTO_SPOTS, AUDIO_SPOTS };
 
 // ---------- режим конструктора ----------
 initConstructor({
@@ -590,6 +727,7 @@ initConstructor({
   PHOTO_SPOTS, AUDIO_SPOTS,
   MODEL_SCALE, updateGrid,
   rebuildNPCRoutes: () => rebuildNPCRoutes(npcs, false),
+  setStaticMerge,
   rebuildShell,
   rebuildFurniture,
   FURN_TYPES,
@@ -597,6 +735,7 @@ initConstructor({
     const m = rebuildMuseum(floorGroups);
     registry.museumPhoto = m.photo;
     registry.museumAudio = m.audio;
+    staticMergeDirty = true;
     return m;
   },
 });
@@ -608,12 +747,14 @@ initEditor2D({
   PHOTO_SPOTS, AUDIO_SPOTS,
   MODEL_SCALE, updateGrid,
   rebuildNPCRoutes: () => rebuildNPCRoutes(npcs, false),
+  setStaticMerge,
   rebuildShell, rebuildFurniture,
   FURN_TYPES,
   rebuildMuseum: () => {
     const m = rebuildMuseum(floorGroups);
     registry.museumPhoto = m.photo;
     registry.museumAudio = m.audio;
+    staticMergeDirty = true;
     return m;
   },
 });
