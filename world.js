@@ -1425,6 +1425,58 @@ export function createWorld(scene, { sun, hemi, ground }) {
   ];
   const charFiles = ['principal', 'mteacher', 'fteacher', 'mstudent', 'wings03', 'wings04'];
 
+  function makeSimpleFigure(idx) {
+    // запасная фигурка, когда 3D-модель недоступна (например, один HTML-файл)
+    const colors = [0x4f7cc0, 0xc0604f, 0x58a05c, 0xb08a3c, 0x7a5fa8, 0x4fa8a0];
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.22, 0.72, 6, 12),
+      new THREE.MeshStandardMaterial({ color: colors[idx % colors.length], roughness: 1 }),
+    );
+    body.position.y = 1.02;
+    g.add(body);
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 14, 12),
+      new THREE.MeshStandardMaterial({ color: 0xe8c39e, roughness: 1 }),
+    );
+    head.position.y = 1.62;
+    g.add(head);
+    const legs = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.16, 0.5, 6, 10),
+      new THREE.MeshStandardMaterial({ color: 0x2e3a4a, roughness: 1 }),
+    );
+    legs.position.y = 0.42;
+    g.add(legs);
+    return g;
+  }
+
+  function attachWalker(holder, mixer, route, idx) {
+    // движение по замкнутому маршруту
+    const pts = route.map(p => ({ x: p[0], z: p[1] }));
+    let seg = 0;
+    const speed = 1.05 + (idx % 3) * 0.15;
+    holder.position.set(pts[0].x, 0, pts[0].z);
+    holder.userData.animated = true; // персонажи ходят — их нельзя сливать в статику
+    groups.playground.add(holder);
+    characters.push({
+      holder, mixer,
+      update(dt) {
+        const a = pts[seg];
+        const b = pts[(seg + 1) % pts.length];
+        const dx = b.x - a.x, dz = b.z - a.z;
+        const len = Math.hypot(dx, dz) || 1;
+        holder.position.x += (dx / len) * speed * dt;
+        holder.position.z += (dz / len) * speed * dt;
+        holder.rotation.y = Math.atan2(dx, dz);
+        if (Math.hypot(b.x - holder.position.x, b.z - holder.position.z) < speed * dt + 0.05) {
+          holder.position.set(b.x, 0, b.z);
+          seg = (seg + 1) % pts.length;
+        }
+        if (mixer) mixer.update(dt);
+      },
+    });
+  }
+
   function spawnCharacter(name, route, idx) {
     fbxLoader.load(`./assets/models/chars/${name}/${name}.fbx`, fbx => {
       const root = fbx;
@@ -1449,32 +1501,11 @@ export function createWorld(scene, { sun, hemi, ground }) {
       const clip = clips.find(c => /walk/i.test(c.name)) || clips[0];
       if (clip) mixer.clipAction(clip).play();
       charMixers.push(mixer);
-
-      // движение по замкнутому маршруту
-      const pts = route.map(p => ({ x: p[0], z: p[1] }));
-      let seg = 0;
-      const speed = 1.05 + (idx % 3) * 0.15;
-      holder.position.set(pts[0].x, 0, pts[0].z);
-      holder.userData.animated = true; // персонажи ходят — их нельзя сливать в статику
-      groups.playground.add(holder);
-      characters.push({
-        holder, mixer,
-        update(dt) {
-          const a = pts[seg];
-          const b = pts[(seg + 1) % pts.length];
-          const dx = b.x - a.x, dz = b.z - a.z;
-          const len = Math.hypot(dx, dz) || 1;
-          holder.position.x += (dx / len) * speed * dt;
-          holder.position.z += (dz / len) * speed * dt;
-          holder.rotation.y = Math.atan2(dx, dz);
-          if (Math.hypot(b.x - holder.position.x, b.z - holder.position.z) < speed * dt + 0.05) {
-            holder.position.set(b.x, 0, b.z);
-            seg = (seg + 1) % pts.length;
-          }
-          mixer.update(dt);
-        },
-      });
-    }, undefined, err => console.warn('Не удалось загрузить персонажа', name, err));
+      attachWalker(holder, mixer, route, idx);
+    }, undefined, () => {
+      // модель недоступна (например, один HTML-файл) — простая фигурка
+      attachWalker(makeSimpleFigure(idx), null, route, idx);
+    });
   }
 
   charFiles.forEach((name, i) => spawnCharacter(name, charRoutes[i % charRoutes.length], i));

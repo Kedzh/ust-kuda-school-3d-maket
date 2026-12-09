@@ -20,3 +20,4 @@ detail/
 check.tmp.mjs
 .browser-profile/
 browser-profile*/
+tools/node_modules/

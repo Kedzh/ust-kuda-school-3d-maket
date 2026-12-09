@@ -1,0 +1,8 @@
+{
+  "name": "maket-build-tools",
+  "private": true,
+  "description": "Сборка однофайловой версии макета (Макет_школы.html)",
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
