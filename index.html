@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Макет здания — поэтажные планы</title>
+<style>
+  :root {
+    --bg: #111820;
+    --panel: rgba(20, 28, 37, 0.92);
+    --line: rgba(255,255,255,0.12);
+    --text: #e8edf2;
+    --muted: #9aa9b6;
+    --accent: #4da3ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+  #canvas { position: fixed; inset: 0; display: block; }
+
+  .panel { position: fixed; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; backdrop-filter: blur(8px); box-shadow: 0 8px 30px rgba(0,0,0,.35); }
+
+  #left { top: 16px; left: 16px; width: 300px; max-height: calc(100vh - 32px);
+    overflow-y: auto; padding: 16px; }
+  h1 { font-size: 16px; margin: 0 0 2px; letter-spacing: .2px; }
+  .sub { font-size: 11px; color: var(--muted); margin-bottom: 14px; line-height: 1.4; }
+  .group { margin-bottom: 14px; }
+  .group-title { font-size: 10px; text-transform: uppercase; letter-spacing: 1px;
+    color: var(--muted); margin-bottom: 7px; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  button { font: inherit; font-size: 12px; color: var(--text); background: #24303c;
+    border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; cursor: pointer;
+    transition: .15s; }
+  button:hover { background: #2f3e4d; }
+  button:disabled { opacity: .6; cursor: not-allowed; }
+  button.active { background: var(--accent); border-color: var(--accent); color: #06111d; font-weight: 600; }
+  label.check { display: flex; align-items: center; gap: 8px; font-size: 12px;
+    padding: 5px 0; cursor: pointer; color: var(--text); }
+  label.check input { accent-color: var(--accent); width: 15px; height: 15px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .value { font-size: 11px; color: var(--muted); }
+
+  #info { left: 16px; bottom: 16px; width: 300px; padding: 14px 16px; }
+  #info .num { font-size: 22px; font-weight: 600; margin-bottom: 2px; }
+  #info .name { font-size: 12px; color: var(--muted); }
+  #info .hint { font-size: 11px; color: var(--muted); line-height: 1.5; }
+  #info .badge { display: inline-block; font-size: 10px; padding: 2px 7px; border-radius: 20px;
+    background: rgba(77,163,255,.15); color: #9fcbff; margin-bottom: 6px; }
+
+  #legend { top: 16px; right: 16px; width: 250px; padding: 14px 16px; font-size: 11px;
+    color: var(--muted); line-height: 1.55; }
+  #legend b { color: var(--text); font-weight: 600; }
+  #legend ul { margin: 6px 0 0; padding-left: 16px; }
+  #legend li { margin-bottom: 4px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+
+  #help { right: 16px; bottom: 16px; padding: 10px 14px; font-size: 11px; color: var(--muted); }
+  kbd { background: #2a3642; border: 1px solid var(--line); border-radius: 4px;
+    padding: 1px 5px; font-size: 10px; color: var(--text); }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg);
+    z-index: 10; font-size: 13px; color: var(--muted); }
+
+  /* ---- режим конструктора ---- */
+  #ctorPanel { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+    width: 640px; max-width: calc(100vw - 32px); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 12px; backdrop-filter: blur(8px);
+    box-shadow: 0 8px 30px rgba(0,0,0,.4); z-index: 20; font-size: 12px; }
+  #ctorPanel.on { border-color: var(--accent); }
+  .ctor-head { display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .ctor-body { padding: 12px 14px; }
+  .ctor-row { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+  .ctor-tool { font-size: 11px; padding: 6px 9px; }
+  .ctor-tool.active { background: var(--accent); color: #06111d; border-color: var(--accent); font-weight: 600; }
+  .ctor-hint { color: var(--muted); font-size: 11px; line-height: 1.5; margin: 6px 0; }
+  .ctor-props { background: rgba(255,255,255,.05); border-radius: 8px; padding: 10px; margin: 8px 0; }
+  .ctor-props b { display: block; margin-bottom: 8px; font-size: 13px; }
+  .ctor-props label { display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; margin: 5px 0; color: var(--muted); }
+  .ctor-props input { width: 120px; background: #1c2833; color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 4px 7px; font: inherit; }
+  .ctor-props button { font-size: 11px; padding: 5px 8px; }
+  .ctor-grid { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
+  .ctor-grid select { background: #1c2833; color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 5px 7px; font: inherit; }
+
+  /* ---- глобальный 2D-редактор (полноэкранный) ---- */
+  #ed2d { position: fixed; inset: 0; display: none; z-index: 40; background: #0e141b; }
+  #ed2d.on { display: block; }
+  #edCanvas { position: absolute; inset: 0; display: block; cursor: crosshair; touch-action: none; }
+  .ed-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center;
+    gap: 10px; padding: 9px 12px; background: rgba(14,20,27,.94); border-bottom: 1px solid var(--line);
+    backdrop-filter: blur(8px); z-index: 3; flex-wrap: wrap; font-size: 12px; }
+  .ed-title { font-size: 13px; color: var(--accent); letter-spacing: .3px; }
+  .ed-floors, .ed-tools, .ed-actions { display: flex; gap: 5px; flex-wrap: wrap; }
+  .ed-tools { flex: 1 1 auto; justify-content: center; }
+  .ed-top button { font-size: 11px; padding: 6px 9px; }
+  .ed-snap { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
+  .ed-snap select { background: #1c2833; color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 5px 7px; font: inherit; }
+  .ed-primary { background: var(--accent); color: #06111d; border-color: var(--accent); font-weight: 600; }
+  .ed-palette { position: absolute; top: 96px; left: 12px; width: 200px; display: none;
+    flex-direction: column; gap: 5px; padding: 10px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px; z-index: 3; }
+  .ed-palette button { text-align: left; font-size: 11px; }
+  .ed-props { position: absolute; right: 12px; top: 96px; width: 250px; padding: 12px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    z-index: 3; font-size: 12px; display: none; }
+  .ed-props:empty { display: none; }
+  .ed-props:not(:empty) { display: block; }
+  .ed-props b { display: block; margin-bottom: 8px; font-size: 13px; color: var(--accent); }
+  .ed-props label { display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; margin: 5px 0; color: var(--muted); }
+  .ed-props input { width: 130px; background: #1c2833; color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 4px 7px; font: inherit; }
+  .ed-props .ed-row { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 8px; }
+  .ed-props .ed-row button { font-size: 11px; padding: 5px 8px; }
+  .ed-status { position: absolute; left: 12px; bottom: 12px; padding: 8px 12px; max-width: 70%;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    color: var(--muted); font-size: 11px; z-index: 3; line-height: 1.5; }
+
+  /* поля стенда: заголовок, тексты и фото */
+  .ctor-props textarea, .ed-props textarea { width: 100%; background: #1c2833; color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font: inherit; font-size: 11px; resize: vertical; }
+  .ctor-note, .ed-note { color: var(--muted); font-size: 11px; }
+
+  /* ---- прогулка по школе ---- */
+  body.game-mode #left, body.game-mode #info, body.game-mode #legend,
+  body.game-mode #help, body.game-mode #ctorPanel { display: none !important; }
+  #gameMenu, #gameExhibit, #gameNav { position: fixed; inset: 0; display: none; place-items: center;
+    padding: 16px; background: rgba(5,10,15,.72); backdrop-filter: blur(7px); z-index: 50; }
+  #gameMenu.on, #gameExhibit.on, #gameNav.on { display: grid; }
+  #gameNav { z-index: 52; }
+  .game-card { position: relative; width: min(540px, calc(100vw - 32px)); padding: 26px;
+    color: var(--text); background: rgba(20,28,37,.97); border: 1px solid var(--line);
+    border-radius: 16px; box-shadow: 0 18px 60px rgba(0,0,0,.5); }
+  .game-card h2 { margin: 0 0 10px; font-size: 24px; }
+  .game-kicker { margin: 0 0 8px; color: #8fc7ff; font-size: 10px; letter-spacing: 1.5px; }
+  .game-intro { color: var(--muted); font-size: 13px; line-height: 1.55; }
+  .game-modes { display: grid; gap: 8px; margin: 18px 0; }
+  .game-modes label { display: flex; align-items: flex-start; gap: 10px; padding: 11px;
+    border: 1px solid var(--line); border-radius: 9px; cursor: pointer; background: rgba(255,255,255,.025); }
+  .game-modes input { accent-color: var(--accent); margin-top: 3px; }
+  .game-modes span { display: grid; gap: 3px; }
+  .game-view-options { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    margin: 14px 0; padding: 10px 11px; border: 1px solid var(--line); border-radius: 9px; }
+  .game-view-options b { font-size: 12px; }
+  .game-view-options label { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
+  .game-view-options input { accent-color: var(--accent); }
+  .game-character-select { display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; margin: 12px 0; color: var(--muted); font-size: 12px; }
+  .game-character-select select { min-width: 190px; padding: 7px 9px; color: var(--text);
+    background: #1c2833; border: 1px solid var(--line); border-radius: 7px; font: inherit; }
+  .game-modes small, .game-controls, .game-note { color: var(--muted); font-size: 11px; line-height: 1.5; }
+  .game-controls { margin: 14px 0; }
+  .game-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+  .game-primary { background: var(--accent); color: #06111d; border-color: var(--accent); font-weight: 700; }
+  .game-message { min-height: 16px; margin: 8px 0; color: #ffd166; font-size: 12px; }
+  .game-exhibit-card { max-height: calc(100vh - 32px); overflow-y: auto; }
+  .game-close { position: absolute; right: 12px; top: 12px; font-size: 20px; padding: 2px 9px; }
+  .game-exhibit-image { display: grid; place-items: center; min-height: 170px; margin: 14px 0;
+    padding: 14px; color: var(--muted); text-align: center; background: #101820;
+    border: 1px dashed rgba(255,255,255,.18); border-radius: 10px; }
+  .game-exhibit-image img { max-width: 100%; max-height: 42vh; object-fit: contain; }
+  .game-exhibit-more { margin-top: 10px; }
+  .game-more-btn { padding: 7px 13px; color: #9fcbff; background: rgba(77,163,255,.08);
+    border: 1px solid rgba(77,163,255,.45); border-radius: 8px; cursor: pointer; font: inherit; font-size: 12px; }
+  .game-more-btn:hover { background: rgba(77,163,255,.18); }
+  .game-exhibit-full { display: none; margin-top: 10px; padding: 12px 14px; max-height: 34vh; overflow-y: auto;
+    color: var(--text); background: rgba(255,255,255,.03); border: 1px solid var(--line);
+    border-radius: 10px; font-size: 13px; line-height: 1.6; white-space: pre-line; }
+  .game-exhibit-full.on { display: block; }
+
+  /* ---- сенсорное управление (телефон/планшет) ---- */
+  .game-touch { position: fixed; inset: 0; pointer-events: none; z-index: 46; }
+  .touch-joy { position: fixed; left: 18px; bottom: 26px; width: 130px; height: 130px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.35); background: rgba(20,28,37,.42);
+    pointer-events: auto; touch-action: none; }
+  .touch-thumb { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px;
+    border-radius: 50%; background: rgba(159,203,255,.75); pointer-events: none; }
+  .touch-btns { position: fixed; right: 14px; bottom: 26px; display: flex; flex-direction: column;
+    gap: 10px; pointer-events: auto; }
+  .touch-btns button { min-width: 128px; min-height: 50px; padding: 11px 15px; font-size: 15px;
+    border-radius: 12px; background: rgba(20,28,37,.82); color: var(--text);
+    border: 1px solid rgba(255,255,255,.28); touch-action: manipulation; }
+  .touch-btns button:active { background: var(--accent); color: #06111d; }
+  .touch-floors { display: flex; gap: 8px; }
+  .touch-floors button { flex: 1; min-width: 0; min-height: 44px; padding: 8px 6px; font-size: 13px; }
+  @media (max-width: 760px) {
+    #gameMiniMap, .game-hud-help { display: none !important; }
+    #gamePrompt { bottom: auto; top: 108px; max-width: calc(100vw - 24px); }
+    .game-hud-main { font-size: 11px; gap: 8px; flex-wrap: wrap; justify-content: center; }
+    .game-card { padding: 16px; }
+    .game-card h2 { font-size: 20px; }
+    .game-exhibit-image { min-height: 120px; margin: 10px 0; }
+    .game-exhibit-image img { max-height: 30vh; }
+    .game-exhibit-full { max-height: 30vh; }
+    .game-actions button, .game-teleports button { min-height: 44px; font-size: 14px; }
+  }
+  #gameHud { position: fixed; inset: 0 0 auto; display: none; flex-direction: column; align-items: center;
+    gap: 8px; padding: 12px; z-index: 45; pointer-events: none; text-align: center; }
+  #gameHud.on { display: flex; }
+  .game-hud-main, #gameGuide, #gamePrompt, .game-hud-help { padding: 8px 12px;
+    color: var(--text); background: rgba(14,20,27,.82); border: 1px solid var(--line);
+    border-radius: 9px; backdrop-filter: blur(5px); font-size: 12px; }
+  .game-hud-main { display: flex; gap: 14px; align-items: center; }
+  .game-hud-title { color: #9fcbff; font-weight: 700; }
+  #gameGuide { max-width: min(620px, calc(100vw - 24px)); }
+  #gameMiniMap { position: fixed; top: 12px; right: 12px; width: 240px; padding: 8px;
+    color: var(--text); background: rgba(14,20,27,.88); border: 1px solid var(--line);
+    border-radius: 10px; text-align: left; }
+  .game-map-title { display: flex; justify-content: space-between; margin-bottom: 5px;
+    color: #b9d8f2; font-size: 11px; }
+  #gameMiniMapCanvas { display: block; width: 100%; height: 140px; border-radius: 5px; }
+  .game-map-hint { margin-top: 5px; color: var(--muted); font-size: 9px; }
+  .game-nav-card { width: min(850px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; }
+  #gameNavMapCanvas { display: block; width: 100%; height: clamp(180px, 42vh, 340px);
+    margin: 14px 0; background: #111a22; border: 1px solid var(--line); border-radius: 9px; }
+  .game-teleports { display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+    color: var(--muted); font-size: 12px; }
+  .game-teleports button { font-size: 11px; }
+  .game-teleports button.active { background: var(--accent); color: #06111d; border-color: var(--accent); }
+  #gameReticle { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    color: rgba(255,255,255,.82); font: 20px/1 Arial, sans-serif; text-shadow: 0 1px 5px #000; }
+  #gamePrompt { position: fixed; bottom: 78px; left: 50%; transform: translateX(-50%);
+    display: none; font-size: 14px; border-color: rgba(143,199,255,.55); }
+  #gamePrompt.visible { display: block; }
+  .game-hud-help { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+    max-width: calc(100vw - 24px); color: var(--muted); font-size: 10px; white-space: nowrap; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.js",
+    "three/addons/": "./vendor/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="loading">Загружаю макет…</div>
+
+<div class="panel" id="left">
+  <h1>Макет здания</h1>
+  <div class="sub">Реконструкция по поэтажным планам<br>Иркутский филиал · 31.07.13</div>
+
+  <div class="group">
+    <div class="group-title">Показать этаж</div>
+    <div class="row" id="floorButtons">
+      <button data-floor="all" class="active">Все</button>
+      <button data-floor="1">1</button>
+      <button data-floor="2">2</button>
+      <button data-floor="3">3</button>
+    </div>
+  </div>
+
+  <div class="group">
+    <div class="group-title">Время года</div>
+    <div class="row" id="seasonButtons">
+      <button data-season="spring">Весна</button>
+      <button data-season="summer">Лето</button>
+      <button data-season="autumn">Осень</button>
+      <button data-season="winter">Зима</button>
+    </div>
+    <label class="check"><input type="checkbox" id="autoSeason" checked> По календарю (авто)</label>
+  </div>
+
+  <div class="group">
+    <div class="group-title">Отображение</div>
+    <label class="check"><input type="checkbox" id="explode" checked> Разнести этажи по высоте</label>
+    <label class="check"><input type="checkbox" id="labels" checked> Номера помещений</label>
+    <label class="check"><input type="checkbox" id="furniture" checked> Мебель и назначение</label>
+    <label class="check"><input type="checkbox" id="compass" checked> Стрелки направлений</label>
+    <label class="check"><input type="checkbox" id="npc" checked> Персонажи</label>
+    <label class="check"><input type="checkbox" id="museumPhoto" checked> Фото-стенды (на стенах)</label>
+    <label class="check"><input type="checkbox" id="museumAudio" checked> Аудио-стенды (в коридорах)</label>
+    <label class="check"><input type="checkbox" id="doors" checked> Двери</label>
+    <label class="check"><input type="checkbox" id="glass" checked> Остекление</label>
+    <label class="check"><input type="checkbox" id="slabs" checked> Плиты перекрытия</label>
+  </div>
+
+  <div class="group">
+    <div class="group-title">Прозрачность стен</div>
+    <input type="range" id="opacity" min="20" max="100" value="100">
+    <div class="value" id="opacityValue">100%</div>
+  </div>
+
+  <div class="group">
+    <div class="row">
+      <button id="reset">Сбросить вид</button>
+      <button id="top">Вид сверху</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button id="btn2d" style="flex:1">2D-редактор</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button id="btnWalk" style="flex:1">Игровой режим — прогулка</button>
+    </div>
+  </div>
+</div>
+
+<div class="panel" id="info">
+  <div class="badge" id="infoBadge">Выберите помещение</div>
+  <div class="num" id="infoNum">—</div>
+  <div class="name" id="infoName">Кликните по комнате в макете</div>
+</div>
+
+<div class="panel" id="legend">
+  <b>Условные обозначения</b><br>
+  <span class="dot" style="background:#d8d2c4"></span> стены<br>
+  <span class="dot" style="background:#8fc7e8"></span> окна<br>
+  <span class="dot" style="background:#a5794f"></span> двери<br>
+  <span class="dot" style="background:#c9b68d"></span> спортзал (двойная высота)<br>
+  <span class="dot" style="background:#8a6a52"></span> персонажи (ученики, учителя, директор)<br>
+  <span class="dot" style="background:#5a4632"></span> фото-стенд (номер + подпись)<br>
+  <span class="dot" style="background:#37506b"></span> аудио-стенд (номер + динамик)<br>
+  <ul id="assumptions"></ul>
+  <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line)">
+    <b>Направления в модели:</b><br>
+    ПРАВО = +X · ЛЕВО = −X<br>
+    ПЕРЕД = +Z · ЗАД = −Z
+  </div>
+</div>
+
+<div class="panel" id="help">
+  <kbd>ЛКМ</kbd> вращать · <kbd>колесо</kbd> зум · <kbd>ПКМ</kbd> сдвинуть · <kbd>клик</kbd> выбрать комнату
+</div>
+
+<script type="module" src="./app.js"></script>
+<script>
+  // Если макет открыт напрямую (file://) без лаунчера, браузер блокирует
+  // загрузку модулей и моделей — подсказываем, как запустить правильно.
+  (function () {
+    if (location.protocol !== 'file:') return;
+    setTimeout(function () {
+      if (window.__maket) return;
+      var box = document.createElement('div');
+      box.style.cssText = 'position:fixed;left:16px;right:16px;bottom:16px;max-width:620px;margin:0 auto;' +
+        'padding:14px 18px;background:#17222c;color:#e8f0f6;border:1px solid #4da3ff;' +
+        'border-radius:12px;font:14px/1.55 system-ui,Segoe UI,sans-serif;z-index:99;box-shadow:0 12px 40px rgba(0,0,0,.5)';
+      box.innerHTML = '<b>Макет не запустился: браузер блокирует загрузку файлов.</b><br>' +
+        'Запустите файл <b>«Запуск без сервера.bat»</b> в этой папке — он откроет макет с нужными разрешениями, сервер не нужен.';
+      document.body.appendChild(box);
+    }, 2500);
+  })();
+</script>
+</body>
+</html>
