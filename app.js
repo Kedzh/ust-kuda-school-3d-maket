@@ -3,7 +3,6 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FLOORS, ASSUMPTIONS } from './floors.js';
 import { FURN_TYPES, planFurniture, buildFurnitureItem } from './furniture.js';
-import { createNPCs, rebuildNPCRoutes } from './npc.js';
 import { buildMuseum, rebuildMuseum, PHOTO_SPOTS, AUDIO_SPOTS } from './museum.js';
 import { initConstructor, loadLayoutIfAny } from './constructor.js';
 import { initEditor2D } from './editor2d.js';
@@ -364,14 +363,11 @@ FLOORS.forEach((floor, idx) => {
   buildFurniture(idx);
 });
 
-const npcs = createNPCs(floorGroups);
-registry.npcs = npcs.map(n => n.group);
+// Персонажи убраны полностью: ни в здании, ни на улице никто не ходит.
+const npcs = [];
 
-// увеличиваем только план здания; NPC компенсирующе уменьшаем, чтобы рост остался прежним
+// увеличиваем только план здания
 floorGroups.forEach(g => g.scale.set(MODEL_SCALE, 1, MODEL_SCALE));
-npcs.forEach((npc, i) => {
-  if (npc.keepSize) registry.npcs[i].scale.setScalar(1 / MODEL_SCALE);
-});
 
 // ---------- музей: нумерованные фото-стенды и аудио-стойки ----------
 const museum = buildMuseum(floorGroups);
@@ -503,7 +499,6 @@ bindCheck('explode', 'explode', () => {});
 bindCheck('labels', 'labels', () => registry.labels.forEach(m => m.visible = state.labels));
 bindCheck('furniture', 'furniture', () => setCategoryVisibility('furniture'));
 bindCheck('compass', 'compass', () => registry.compass.forEach(m => m.visible = state.compass));
-bindCheck('npc', 'npc', () => registry.npcs.forEach(m => m.visible = state.npc));
 bindCheck('museumPhoto', 'museumPhoto', () => setCategoryVisibility('museumPhoto'));
 bindCheck('museumAudio', 'museumAudio', () => setCategoryVisibility('museumAudio'));
 bindCheck('doors', 'doors', () => registry.doors.forEach(m => m.visible = state.doors));
@@ -545,7 +540,7 @@ const clock = new THREE.Clock();
 // двери закрыты и открываются, когда рядом проходит персонаж
 const _doorPos = new THREE.Vector3();
 function updateDoors(dt) {
-  const npos = state.npc ? npcs.map(n => n.group.getWorldPosition(new THREE.Vector3())) : [];
+  const npos = [];
   if (gameController?.isActive) npos.push(gameController.position);
   for (const pivot of registry.doors) {
     const d = pivot.userData.door;
@@ -695,11 +690,6 @@ function animate() {
   requestAnimationFrame(animate);
   if (staticMergeDirty && staticEditLock === 0) buildStaticMerge();
   const dt = Math.min(clock.getDelta(), 0.05);
-  if (state.npc) npcs.forEach(n => {
-    n.update(dt, gameController?.isActive ? gameController.position : null);
-    const mixer = n.group.userData.mixer;
-    if (mixer) mixer.update(dt);
-  });
   gameController?.update(dt);
   world.update(dt);
   updateDoors(dt);
@@ -726,7 +716,7 @@ initConstructor({
   floorGroups, shellGroups, registry, FLOORS, npcs, state,
   PHOTO_SPOTS, AUDIO_SPOTS,
   MODEL_SCALE, updateGrid,
-  rebuildNPCRoutes: () => rebuildNPCRoutes(npcs, false),
+  rebuildNPCRoutes: () => {},
   setStaticMerge,
   rebuildShell,
   rebuildFurniture,
@@ -746,7 +736,7 @@ initEditor2D({
   floorGroups, shellGroups, registry, FLOORS, npcs, state,
   PHOTO_SPOTS, AUDIO_SPOTS,
   MODEL_SCALE, updateGrid,
-  rebuildNPCRoutes: () => rebuildNPCRoutes(npcs, false),
+  rebuildNPCRoutes: () => {},
   setStaticMerge,
   rebuildShell, rebuildFurniture,
   FURN_TYPES,
@@ -767,7 +757,6 @@ if (loadLayoutIfAny()) {
   const m = rebuildMuseum(floorGroups);
   registry.museumPhoto = m.photo;
   registry.museumAudio = m.audio;
-  rebuildNPCRoutes(npcs, false);
 }
 
 // ---------- игровой режим: свободная прогулка, экскурсия и задания ----------

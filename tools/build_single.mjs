@@ -23,7 +23,7 @@ const dataUrl = (file, mime) => `data:${mime};base64,${fs.readFileSync(file).toS
 fs.rmSync(TMP, { recursive: true, force: true });
 fs.mkdirSync(TMP, { recursive: true });
 
-const MODULES = ['floors.js', 'furniture.js', 'museum.js', 'exhibits.js', 'npc.js', 'world.js', 'game.js', 'constructor.js', 'editor2d.js', 'app.js'];
+const MODULES = ['floors.js', 'furniture.js', 'museum.js', 'exhibits.js', 'world.js', 'game.js', 'constructor.js', 'editor2d.js', 'app.js'];
 for (const m of MODULES) fs.copyFileSync(path.join(ROOT, m), path.join(TMP, m));
 
 // three.js как пакет, чтобы esbuild разрешил 'three' и 'three/addons/...'
@@ -47,24 +47,6 @@ for (const f of fs.readdirSync(exhibitsDir)) {
 }
 fs.writeFileSync(path.join(TMP, 'exhibits.js'), exhibitsSrc);
 
-// скины персонажей (аватары и pngtree-фигурки): карта data-URL в window.__EMBED_MEDIA
-const embed = {};
-for (const [dir, mime] of [['avatars', 'image/png'], ['pngtree', 'image/png']]) {
-  const abs = path.join(ROOT, 'assets', dir);
-  for (const f of fs.readdirSync(abs)) {
-    embed[`./assets/${dir}/${f}`] = dataUrl(path.join(abs, f), mime);
-  }
-}
-
-// npc.js читает картинки через карту
-let npcSrc = read(path.join(TMP, 'npc.js'));
-npcSrc = npcSrc
-  .split(`texLoader.load('./assets/avatars/' + file)`)
-  .join(`texLoader.load(window.__EMBED_MEDIA['./assets/avatars/' + file])`)
-  .split(`texLoader.load('./assets/pngtree/' + file)`)
-  .join(`texLoader.load(window.__EMBED_MEDIA['./assets/pngtree/' + file])`);
-fs.writeFileSync(path.join(TMP, 'npc.js'), npcSrc);
-
 // ---------- 3. бандл ----------
 esbuild.buildSync({
   entryPoints: [path.join(TMP, 'app.js')],
@@ -85,7 +67,6 @@ html = html.replace(/<script type="module" src="\.\/app\.js"><\/script>\s*/, '')
 // подсказка «запустите bat» здесь не нужна: файл самодостаточный
 html = html.replace(/<script>(?:(?!<\/script>)[\s\S])*Макет не запустился(?:(?!<\/script>)[\s\S])*<\/script>\s*/, '');
 html = html.replace('</body>', () =>
-  `<script>window.__EMBED_MEDIA = ${JSON.stringify(embed)};</script>\n` +
   `<script>\n${bundle}\n</script>\n</body>`);
 
 fs.writeFileSync(OUT, html);

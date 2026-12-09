@@ -1,20 +1,10 @@
 import * as THREE from 'three';
-import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { resolveExhibit, resolveAudioExhibit } from './exhibits.js';
 
 const PROGRESS_KEY = 'maket_game_progress_v1';
 const SETTINGS_KEY = 'maket_game_settings_v1';
 const PLAYER_RADIUS = 0.42;
 const EYE_HEIGHT = 1.62;
-
-const CHARACTER_NAMES = {
-  female_teacher: 'Учительница',
-  male_student: 'Ученик',
-  male_teacher: 'Учитель',
-  principal: 'Директор',
-  classroom_1: 'Ученик — модель 2',
-  classroom_2: 'Ученик — модель 3',
-};
 
 const MODE_NAMES = {
   free: 'Свободная прогулка',
@@ -33,7 +23,6 @@ export function initGame(ctx) {
   let floorIdx = 0;
   let mode = 'free';
   let viewMode = 'first';
-  let characterKey = 'male_student';
   let invertX = false;   // инверсия горизонтали мыши
   let invertY = true;    // инверсия вертикали мыши (по умолчанию включена)
   let yaw = Math.PI;
@@ -50,34 +39,6 @@ export function initGame(ctx) {
   const inputActive = () => isTouch || document.pointerLockElement === canvas;
   const joy = { id: null, x: 0, y: 0 };
   const look = { id: null, x: 0, y: 0, moved: false };
-  let playerVisual = new THREE.Group();
-  playerVisual.visible = false;
-  scene.add(playerVisual);
-  let playerMixer = null;
-  let playerWalkAction = null;
-  let avatarReady = false;
-  let avatarKey = null;
-
-  const fallbackPlayer = new THREE.Group();
-  const shirtMat = new THREE.MeshStandardMaterial({ color: 0x4da3ff, roughness: 0.9 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x283746, roughness: 0.95 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe7bd9c, roughness: 0.95 });
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.62, 0.26), shirtMat);
-  torso.position.y = 1.05;
-  fallbackPlayer.add(torso);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), skinMat);
-  head.position.y = 1.53;
-  fallbackPlayer.add(head);
-  for (const side of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, 0.52, 8), shirtMat);
-    arm.position.set(side * 0.29, 1.04, 0);
-    arm.rotation.z = side * -0.08;
-    fallbackPlayer.add(arm);
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.58, 0.2), pantsMat);
-    leg.position.set(side * 0.12, 0.34, 0);
-    fallbackPlayer.add(leg);
-  }
-  playerVisual.add(fallbackPlayer);
 
   const menu = document.createElement('div');
   menu.id = 'gameMenu';
@@ -101,16 +62,6 @@ export function initGame(ctx) {
         <label><input type="checkbox" id="gameInvertY"> Инверсия по вертикали</label>
         <label><input type="checkbox" id="gameInvertX"> Инверсия по горизонтали</label>
       </div>
-      <label class="game-character-select">Персонаж
-        <select id="gameCharacter">
-          <option value="female_teacher">Учительница</option>
-          <option value="male_student" selected>Ученик</option>
-          <option value="male_teacher">Учитель</option>
-          <option value="principal">Директор</option>
-          <option value="classroom_1">Ученик — модель 2</option>
-          <option value="classroom_2">Ученик — модель 3</option>
-        </select>
-      </label>
       <p class="game-controls">WASD — движение · мышь — обзор · V — сменить вид · E — осмотреть · M — карта · 1 / 2 / 3 — телепорт · Esc — пауза</p>
       <p class="game-message" id="gameMessage"></p>
       <div class="game-actions">
@@ -384,45 +335,8 @@ export function initGame(ctx) {
     syncCamera();
   }
 
-  function ensurePlayerAvatar() {
-    if (avatarReady && avatarKey === characterKey) return;
-    if (avatarKey !== characterKey) {
-      if (playerMixer) playerMixer.stopAllAction();
-      playerMixer = null;
-      playerWalkAction = null;
-      playerVisual.clear();
-      playerVisual.add(fallbackPlayer);
-      avatarReady = false;
-      avatarKey = characterKey;
-    }
-
-    const source = (ctx.npcs || []).find(n =>
-      n.modelKey === characterKey && (n.modelRoot || n.group?.userData?.modelRoot));
-    if (!source) return;
-    const modelRoot = source.modelRoot || source.group.userData.modelRoot;
-    const avatar = skeletonClone(modelRoot);
-    avatar.scale.multiplyScalar(0.68);
-    avatar.traverse(object => {
-      if (object.isMesh) object.frustumCulled = false;
-    });
-    playerVisual.clear();
-    playerVisual.add(avatar);
-    const clips = source.animations || source.group.userData.animations || [];
-    const walk = clips.find(clip => /walk/i.test(clip.name)) || clips[0];
-    if (walk) {
-      playerMixer = new THREE.AnimationMixer(avatar);
-      playerWalkAction = playerMixer.clipAction(walk);
-      playerWalkAction.play();
-      playerWalkAction.timeScale = 0;
-    }
-    avatarReady = true;
-  }
-
   function syncCamera() {
     const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
-    playerVisual.position.set(player.x, player.y, player.z);
-    playerVisual.rotation.y = Math.atan2(forward.x, forward.z);
-    playerVisual.visible = active && viewMode === 'third';
 
     if (viewMode === 'first') {
       camera.position.set(player.x, player.y + EYE_HEIGHT, player.z);
@@ -517,7 +431,6 @@ export function initGame(ctx) {
     }
     mode = menu.querySelector('input[name="game-mode"]:checked')?.value || 'free';
     viewMode = menu.querySelector('input[name="game-view"]:checked')?.value || 'first';
-    characterKey = characterSelect?.value || characterKey || 'male_student';
     invertX = !!invertXInput?.checked;
     invertY = !!invertYInput?.checked;
     saveGameSettings();
@@ -563,7 +476,6 @@ export function initGame(ctx) {
     registry.npcs.forEach(obj => { obj.visible = true; });
     document.body.classList.add('game-mode');
     spawnAtFloor(0);
-    ensurePlayerAvatar();
     hideMenu();
     requestLock();
     refreshHud(true);
@@ -580,7 +492,6 @@ export function initGame(ctx) {
     menu.classList.remove('on');
     hud.classList.remove('on');
     marker.visible = false;
-    playerVisual.visible = false;
     document.body.classList.remove('game-mode');
     if (savedView) {
       state.floor = savedView.floor;
@@ -774,7 +685,7 @@ export function initGame(ctx) {
     const exhibits = getExhibits();
     const count = exhibits.filter(obj => visited.has(keyFor(obj))).length;
     modeLabel.textContent = MODE_NAMES[mode];
-    viewLabel.textContent = `${viewMode === 'first' ? 'От первого лица' : 'От третьего лица'} · ${CHARACTER_NAMES[characterKey] || characterKey}`;
+    viewLabel.textContent = viewMode === 'first' ? 'От первого лица' : 'От третьего лица';
     progressEl.textContent = `${count} / ${exhibits.length} осмотрено`;
 
     const currentFloorItems = exhibits.filter(obj => (obj.userData.floor ?? 0) === floorIdx);
@@ -816,38 +727,27 @@ export function initGame(ctx) {
     lastHudUpdate = performance.now();
   }
 
-  // ---- настройки игры: персонаж и инверсия мыши (запоминаются) ----
-  const characterSelect = $('gameCharacter');
+  // ---- настройки игры: инверсия мыши (запоминаются) ----
   const invertXInput = $('gameInvertX');
   const invertYInput = $('gameInvertY');
 
   function saveGameSettings() {
     try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify({
-        character: characterKey, invertX, invertY,
-      }));
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ invertX, invertY }));
     } catch {}
   }
 
   function loadGameSettings() {
     try {
       const data = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
-      if (data.character && CHARACTER_NAMES[data.character]) characterKey = data.character;
       if (typeof data.invertX === 'boolean') invertX = data.invertX;
       if (typeof data.invertY === 'boolean') invertY = data.invertY;
     } catch {}
-    if (characterSelect) characterSelect.value = characterKey;
     if (invertXInput) invertXInput.checked = invertX;
     if (invertYInput) invertYInput.checked = invertY;
   }
   loadGameSettings();
 
-  characterSelect?.addEventListener('change', () => {
-    characterKey = characterSelect.value || 'male_student';
-    saveGameSettings();
-    ensurePlayerAvatar();
-    message.textContent = `Выбран персонаж: ${CHARACTER_NAMES[characterKey] || characterKey}.`;
-  });
   invertXInput?.addEventListener('change', () => { invertX = invertXInput.checked; saveGameSettings(); });
   invertYInput?.addEventListener('change', () => { invertY = invertYInput.checked; saveGameSettings(); });
 
@@ -1086,16 +986,8 @@ export function initGame(ctx) {
 
   function update(dt) {
     if (!active) return;
-    ensurePlayerAvatar();
     if (inputActive()) {
-      const moving = movePlayer(dt);
-      playerVisual.visible = viewMode === 'third';
-      if (playerMixer) {
-        if (playerWalkAction) playerWalkAction.timeScale = moving ? 1 : 0;
-        playerMixer.update(dt);
-      } else if (viewMode === 'third' && moving) {
-        playerVisual.position.y += Math.sin(performance.now() * 0.02) * 0.025;
-      }
+      movePlayer(dt);
       if (performance.now() - lastHudUpdate > 120) refreshHud();
     }
   }

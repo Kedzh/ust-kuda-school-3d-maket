@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 
 // Окружение здания: времена года, поле, деревья, дорога, машины и птицы.
 // Машины и птицы движутся интегрированием сил (скорость/ускорение/импульс),
@@ -1408,107 +1407,8 @@ export function createWorld(scene, { sun, hemi, ground }) {
     groups.road.add(lamp);
   }
 
-  // --- персонажи вне здания (FBX-модели с анимацией ходьбы) ---
-  const fbxLoader = new FBXLoader();
-  const characters = []; // обновляются в update()
-  const charMixers = [];
+  // --- персонажи убраны: на территории никто не ходит ---
 
-  // маршруты только вне здания: свободные зоны школьного двора
-  // (мимо площадок x 0..20 и 35..55, парковки x -30..-9.5, здания z<23 и забора z=43)
-  const charRoutes = [
-    [[-35, 37], [-3, 37], [-3, 41.5], [-35, 41.5]],  // северный левый двор (над парковкой)
-    [[22, 27], [33, 27], [33, 40], [22, 40]],        // коридор между площадками
-    [[58, 27], [74, 27], [74, 40], [58, 40]],        // правый двор
-    [[-30, 24.3], [68, 24.3]],                       // вдоль фасада
-    [[26.3, 41.5], [26.3, 24.3]],                    // от калитки к входу
-    [[-8, 26], [-8, 41]],                            // между парковкой и площадкой
-  ];
-  const charFiles = ['principal', 'mteacher', 'fteacher', 'mstudent', 'wings03', 'wings04'];
-
-  function makeSimpleFigure(idx) {
-    // запасная фигурка, когда 3D-модель недоступна (например, один HTML-файл)
-    const colors = [0x4f7cc0, 0xc0604f, 0x58a05c, 0xb08a3c, 0x7a5fa8, 0x4fa8a0];
-    const g = new THREE.Group();
-    const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.22, 0.72, 6, 12),
-      new THREE.MeshStandardMaterial({ color: colors[idx % colors.length], roughness: 1 }),
-    );
-    body.position.y = 1.02;
-    g.add(body);
-    const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.16, 14, 12),
-      new THREE.MeshStandardMaterial({ color: 0xe8c39e, roughness: 1 }),
-    );
-    head.position.y = 1.62;
-    g.add(head);
-    const legs = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.16, 0.5, 6, 10),
-      new THREE.MeshStandardMaterial({ color: 0x2e3a4a, roughness: 1 }),
-    );
-    legs.position.y = 0.42;
-    g.add(legs);
-    return g;
-  }
-
-  function attachWalker(holder, mixer, route, idx) {
-    // движение по замкнутому маршруту
-    const pts = route.map(p => ({ x: p[0], z: p[1] }));
-    let seg = 0;
-    const speed = 1.05 + (idx % 3) * 0.15;
-    holder.position.set(pts[0].x, 0, pts[0].z);
-    holder.userData.animated = true; // персонажи ходят — их нельзя сливать в статику
-    groups.playground.add(holder);
-    characters.push({
-      holder, mixer,
-      update(dt) {
-        const a = pts[seg];
-        const b = pts[(seg + 1) % pts.length];
-        const dx = b.x - a.x, dz = b.z - a.z;
-        const len = Math.hypot(dx, dz) || 1;
-        holder.position.x += (dx / len) * speed * dt;
-        holder.position.z += (dz / len) * speed * dt;
-        holder.rotation.y = Math.atan2(dx, dz);
-        if (Math.hypot(b.x - holder.position.x, b.z - holder.position.z) < speed * dt + 0.05) {
-          holder.position.set(b.x, 0, b.z);
-          seg = (seg + 1) % pts.length;
-        }
-        if (mixer) mixer.update(dt);
-      },
-    });
-  }
-
-  function spawnCharacter(name, route, idx) {
-    fbxLoader.load(`./assets/models/chars/${name}/${name}.fbx`, fbx => {
-      const root = fbx;
-      // нормируем высоту персонажа до ~1.75 м (в FBX единицы — сантиметры)
-      const box = new THREE.Box3().setFromObject(root);
-      const h = (box.max.y - box.min.y) || 180;
-      const s = 1.75 / h;
-      root.scale.setScalar(s);
-      root.position.y = -box.min.y * s;
-      root.traverse(o => {
-        if (o.isMesh) {
-          o.frustumCulled = false;
-          o.castShadow = true;
-        }
-      });
-      const holder = new THREE.Group();
-      holder.add(root);
-
-      // анимация ходьбы
-      const mixer = new THREE.AnimationMixer(root);
-      const clips = fbx.animations || [];
-      const clip = clips.find(c => /walk/i.test(c.name)) || clips[0];
-      if (clip) mixer.clipAction(clip).play();
-      charMixers.push(mixer);
-      attachWalker(holder, mixer, route, idx);
-    }, undefined, () => {
-      // модель недоступна (например, один HTML-файл) — простая фигурка
-      attachWalker(makeSimpleFigure(idx), null, route, idx);
-    });
-  }
-
-  charFiles.forEach((name, i) => spawnCharacter(name, charRoutes[i % charRoutes.length], i));
   // --- весенняя трава (растёт) ---
   const GRASS_COUNT = 2600;
   const grassGeo = new THREE.PlaneGeometry(0.12, 1);
@@ -2055,7 +1955,6 @@ export function createWorld(scene, { sun, hemi, ground }) {
     updateCars(dt, t);
     updateBirds(dt, t);
     updateWeather(dt, t, target.precipitation, current.sway);
-    for (const c of characters) c.update(dt); // персонажи вне здания
     // дым из труб (осенью и зимой дома топятся)
     const smokeOn = season === 'autumn' || season === 'winter';
     for (const h of houses) {
